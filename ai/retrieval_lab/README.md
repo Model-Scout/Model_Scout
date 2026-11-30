@@ -37,9 +37,12 @@ route → decompose → clarify → classify_model_query → search_models → s
 - `needs_clarification`이면 clarify에서 "모델과 데이터셋 중 무엇을 찾으시나요?"를 묻고, 답을 붙여 다시 라우팅한다.
   그래도 불분명하면 둘 다 찾는다.
 - 라우터 오류(`status != ok`)는 실험 코드와 달리 서비스에서는 둘 다 찾는다(라우터 도입 전 동작).
-- 후속 질문은 첫 턴의 `target`을 유지한다.
-- `classify_model_query`: 모델 검색이 있을 때만 `classifier`로 유형을 정해 상태(`model_query_type`)와 로그에 **기록만** 한다.
-  검색 방식에는 아직 쓰지 않는다(Retrieval Planner 연결 전). 규칙은 `model` 대상에만 쓰고, `both`는 데이터 문구가
+- 후속 질문은 기본적으로 이전 `target`을 이어받지만, 요청에 따라 바뀔 수 있다. "모델만"·"데이터도" 같은 범위 변경은
+  규칙으로, 그 밖에는 `router.follow_up`이 판단해 대상을 바꾸거나 새 프로젝트 요청으로 처리한다(`_follow_up_route`).
+- `classify_model_query`: 일반 유형별 모델 검색 경로(`typed`, 이름 조회 실패 시 `fallback`)에서만 `classifier`로 유형을 정해
+  상태(`model_query_type`)에 넣는다. 프로젝트 추천(`project`)과 모델 이름 조회(`lookup`)는 분류를 건너뛴다.
+  유형이 정해지면 `search_models`가 이 유형으로 dense/sparse 비중, task 필터 생략 여부, LLM 재정렬 여부를 정한다
+  (`MODEL_DENSE_WEIGHTS`, `TASK_FILTER_FREE_TYPES`, `model_rerank.wanted`). 규칙은 `model` 대상에만 쓰고, `both`는 데이터 문구가
   규칙을 건드릴 수 있어 LLM만 쓴다. 실패해도 추천은 계속된다.
 - 서비스 호출은 `use_cache=False`로 캐시를 읽거나 쓰지 않는다. 캐시는 평가 질의 전용이고 git에 들어 있다.
 - `dataset`은 공공기관 데이터뿐 아니라 HF·Kaggle 데이터셋도 포함한다.

@@ -162,7 +162,7 @@ flowchart LR
 | [`ai/contract/`](ai/contract/) | 모델 데이터 계약: 모델 한 건이 가져야 할 사실과 모를 때의 처리 ([README](ai/contract/README.md)) | JSON Schema |
 | [`ai/test/`](ai/test/) | 검색 실험 지도: 최종 성능, 골든셋, 튜닝 실험 기록 ([README](ai/test/README.md)) | pytest |
 | [`deploy/`](deploy/) | VPS 배포 (Docker Compose: ai, backend, Caddy) | Docker |
-| [`docs/`](docs/) | 기획 문서 ([`index.html`](docs/index.html)) | |
+| [`docs/`](docs/) | 기획 문서 ([`index.html`](docs/index.html)), 날짜별 과거 조사 기록 ([`reports/`](docs/reports/)) | |
 
 ## 기술 스택
 

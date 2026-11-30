@@ -1,6 +1,8 @@
 # 데이터 산출물
 
-이 디렉터리는 Hugging Face 모델을 Stage 1~4 검색 corpus로 변환한 snapshot을 보관합니다. 수량은 2026-09-28 기준입니다.
+이 디렉터리는 Hugging Face 모델을 Stage 1~4 검색 corpus로 변환한 snapshot을 보관합니다.
+
+> 아래 수량과 표는 **2026-09-28 snapshot 기준의 과거 기록**입니다. 이후 모델 corpus가 늘었고(2026-11-27 평가 기준 4,017개), 데이터셋 검색용 `dataset_index_v2/`, `hypergraph_v2/`, `public_catalog/`가 추가됐습니다. 현재 수량은 각 `*_manifest.json`·`*_state.json`을 기준으로 봅니다. 운영에 배포되는 v2 데이터 버전은 `../test/public_data/corpus_v2/data_version.json`에 고정돼 있습니다.
 
 ## 현재 snapshot
 
