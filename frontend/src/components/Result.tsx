@@ -1,14 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { SendOptions, Turn } from "@/components/App";
 import { HistoryDrawer } from "@/components/Home";
 import { FineTuneTip, PipelineDiagram } from "@/components/PipelineDiagram";
+import { DatasetEda, prefetchEda } from "@/components/DatasetEda";
+import { RagBlueprint } from "@/components/RagBlueprint";
 import { Readme, type ReadmeTarget } from "@/components/Readme";
 import { Composer, ReadOnlyNotice, TurnView } from "@/components/Thread";
 import { Logo, ORIGIN, StatusBadge } from "@/components/ui";
 import { looseMentions } from "@/lib/looseNames";
 import type { Candidate, ChatResult, Check, ImplementationGuide, Source } from "@/lib/api";
+import { type AppKind, type Blueprint, blueprintOf } from "@/lib/blueprint";
 import { combinations, fallbackPipeline } from "@/lib/flow";
 import { buildPrompt, buildSpec } from "@/lib/spec";
 
@@ -40,6 +43,10 @@ export function Result({ title, request, result, sources, turns, owner, onSend, 
   const [mode, setMode] = useState<SendOptions["mode"]>("question");
   const [chatOpen, setChatOpen] = useState(false);
   const [history, setHistory] = useState(false);
+  // How the blueprint stores each dataset, so the data preview can point out when the fields suggest otherwise.
+  const placement = useMemo(() => blueprintOf(candidates, result.pipeline, (result as { app_kind?: AppKind }).app_kind, request)?.placement ?? {}, [candidates, result, request]);
+  // Fetch dataset previews in the background so opening one shows its charts without waiting.
+  useEffect(() => prefetchEda(datasets), [result]); // eslint-disable-line react-hooks/exhaustive-deps
   const input = useRef<HTMLTextAreaElement>(null);
   const panel = useRef<HTMLElement>(null);
 
@@ -106,7 +113,7 @@ export function Result({ title, request, result, sources, turns, owner, onSend, 
         <h1 className="border-b border-line pb-6 text-2xl font-bold tracking-tight sm:text-3xl lg:text-4xl">{result.title || title}</h1>
 
         <div className="grid flex-1 items-start gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <ScoutSummary result={result} turns={turns} models={models} datasets={datasets} selectedId={selected?.id} onSelect={pick} />
+          <ScoutSummary result={result} request={request} turns={turns} models={models} datasets={datasets} selectedId={selected?.id} onSelect={pick} />
           <section ref={panel} aria-label="선택한 후보 상세" className="@container min-w-0 rounded-2xl bg-white p-5 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto lg:p-6">
             {selected ? (
               <Detail
@@ -117,6 +124,7 @@ export function Result({ title, request, result, sources, turns, owner, onSend, 
                 conditions={result.summary.find((line) => line.startsWith("데이터 조건:"))?.replace("데이터 조건:", "").trim()}
                 onSelect={pick}
                 onReadme={openSource}
+                placement={placement[selected.id]}
               />
             ) : (
               <div className="grid h-full place-items-center py-16 text-center text-muted">
@@ -355,8 +363,8 @@ function DataList({
 }
 
 /** Left column: the service flow, why it is combined that way, then every other candidate. Built from the result, no extra LLM call. */
-function ScoutSummary({ result, turns, models, datasets, selectedId, onSelect }:
-  { result: ChatResult; turns: Turn[]; models: Candidate[]; datasets: Candidate[]; selectedId?: string; onSelect: (id: string) => void }) {
+function ScoutSummary({ result, request, turns, models, datasets, selectedId, onSelect }:
+  { result: ChatResult; request?: string; turns: Turn[]; models: Candidate[]; datasets: Candidate[]; selectedId?: string; onSelect: (id: string) => void }) {
   const sentences = result.combination ?? [];
   // Older results have no LLM sentences: fall back to the line-per-need template.
   const { lines, training, service } = combinations(result.candidates);
@@ -383,13 +391,23 @@ function ScoutSummary({ result, turns, models, datasets, selectedId, onSelect }:
   const others = <OtherCandidates models={models} datasets={datasets} all={result.candidates} selectedId={selectedId} onSelect={onSelect} />;
 
   const pipeline = result.pipeline ?? fallbackPipeline(result.candidates);
+  // Every recommendation with a model gets the container blueprint; one without a model keeps the plain flow.
+  // app_kind and each dataset's usage are proposed result.py fields; without them the blueprint guesses from role text.
+  // The user's own words let the blueprint flag a part the idea needs but no recommended model covers (e.g. ASR for 녹음).
+  const blueprint = blueprintOf(result.candidates, result.pipeline, (result as { app_kind?: AppKind }).app_kind, request);
   // The backend names what the user's conditions removed (result.py excluded_models); without it a filter is invisible.
   const excluded = result.summary.find((line) => line.startsWith("후보에서 뺀 모델:"));
 
   return (
     <div className="min-w-0 space-y-12">
       {excluded && <p className="rounded-xl bg-soft px-4 py-3 text-sm text-muted">{excluded}</p>}
-      {pipeline ? (
+      {blueprint ? (
+        <section className="space-y-4">
+          <Heading title="서비스 구현 흐름" sub="카드나 컨테이너 이름에 마우스를 올리면 그림 아래에 설계 정보가 나오고, 누르면 고정돼요. 모델 · 데이터 카드는 오른쪽에서도 자세히 볼 수 있어요." />
+          <RagBlueprint blueprint={blueprint} selectedId={selectedId} onSelect={onSelect} />
+          {tip}
+        </section>
+      ) : pipeline ? (
         <section className="space-y-4">
           <Heading title="서비스 구현 흐름"
             sub={result.pipeline ? "카드를 누르면 자세히 볼 수 있어요." : "추천 후보로 구성한 기본 흐름이에요. 카드를 누르면 자세히 볼 수 있어요."} />
@@ -403,20 +421,43 @@ function ScoutSummary({ result, turns, models, datasets, selectedId, onSelect }:
         </>
       )}
 
-      {reasons.length > 0 && (
+      {(reasons.length > 0 || blueprint) && (
         <section className="space-y-4">
-          <Heading title="이렇게 조합해 보세요" />
-          <div className="space-y-3 text-[15px] leading-relaxed">
-            {reasons.map((r, i) => (
-              <p key={i}>{r}</p>
-            ))}
-          </div>
+          <Heading title="이렇게 조합해 보세요"
+            sub={blueprint ? "아래는 위 흐름도의 핵심만 정리한 거예요." : undefined} />
+          {reasons.length > 0 && (
+            <div className="space-y-3 text-[15px] leading-relaxed">
+              {reasons.map((r, i) => (
+                <p key={i}>{r}</p>
+              ))}
+            </div>
+          )}
+          {/* Written from the blueprint itself, so the steps always match the drawing above. */}
+          {blueprint && (
+            <div className="divide-y divide-line rounded-xl border border-line bg-white">
+              {blueprint.guide.map((part, i) => (
+                <div key={part.title} className="px-5 py-4">
+                  <h3 className="mb-2 text-sm font-bold text-ink">
+                    <span className="mr-2 text-brand">{i + 1}</span>{part.title}
+                  </h3>
+                  <ul className="list-disc space-y-1 pl-5 text-[15px] leading-relaxed text-ink/90 marker:text-muted [word-break:keep-all]">
+                    {part.items.map((item, j) => (
+                      // The flow's arrow line reads as the headline of its section.
+                      <li key={item} className={part.title === "처리 흐름" && j === 0 ? "font-semibold text-ink" : ""}>
+                        <Highlighted text={item} candidates={result.candidates} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
-      {pipeline && others}
+      {(blueprint || pipeline) && others}
 
-      <BuildKit result={result} spec={buildSpec(result, turns, pipeline)} />
+      <BuildKit result={result} blueprint={blueprint} spec={buildSpec(result, turns, pipeline, blueprint)} />
     </div>
   );
 }
@@ -444,7 +485,7 @@ function OtherCandidates({ models, datasets, all, selectedId, onSelect }:
 }
 
 /** Closed by default: a SPEC.md and a prompt to paste into a coding agent, rebuilt whenever the result changes. */
-function BuildKit({ result, spec }: { result: ChatResult; spec: string }) {
+function BuildKit({ result, spec, blueprint }: { result: ChatResult; spec: string; blueprint?: Blueprint | null }) {
   return (
     <details className="group rounded-2xl border border-line bg-white">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 p-6">
@@ -455,7 +496,7 @@ function BuildKit({ result, spec }: { result: ChatResult; spec: string }) {
         <span className="text-muted transition group-open:rotate-180" aria-hidden>▾</span>
       </summary>
       <div className="space-y-6 border-t border-line p-6">
-        <CopyBlock title="구현 프롬프트" hint="명세서가 들어 있어요. Claude Code 같은 코딩 에이전트에 그대로 붙여 넣으세요." text={buildPrompt(spec, result)} />
+        <CopyBlock title="구현 프롬프트" hint="명세서가 들어 있어요. Claude Code 같은 코딩 에이전트에 그대로 붙여 넣으세요." text={buildPrompt(spec, result, blueprint)} />
         <CopyBlock title="명세서만 보기" hint="문서로 따로 보관하고 싶을 때 복사하세요." text={spec} />
       </div>
     </details>
@@ -615,7 +656,9 @@ function Detail({
   conditions,
   onSelect,
   onReadme,
+  placement,
 }: {
+  placement?: "vdb" | "table" | "live";
   candidate: Candidate;
   all: Candidate[];
   implementationGuide?: ImplementationGuide;
@@ -683,6 +726,8 @@ function Detail({
       </div>
 
       {isData && <DataLicense c={c} />}
+
+      {isData && <DatasetEda c={c} placement={placement} />}
 
       {isData && c.evidence.length > 0 && (
         <DetailSection title="추천 근거">

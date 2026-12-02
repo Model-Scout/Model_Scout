@@ -3,7 +3,7 @@
 // Enabled in `next dev`, or anywhere with MOCK_API=1 (server env). Otherwise every path is 404.
 import { randomUUID } from "crypto";
 import type { ChatDone, ChatResult, GroupDetail, Message, Source } from "@/lib/api";
-import { BIKE, BIKE_SOURCES, READMES } from "./data";
+import { BATCH, BATCH_GUESS, BIKE, BIKE_SOURCES, LAW, LAW_EXPLICIT, PHOTO, PHOTO_EXPLICIT, READMES } from "./data";
 
 export const dynamic = "force-dynamic";
 
@@ -189,6 +189,20 @@ function respond(query: string, mode: string, targetId: string | null, group: Gr
   }
   if (query.includes("[빈결과]")) {
     return { ...base, type: "answer", answer: "조건에 맞는 후보가 없어요.", result: { title: "후보 없음", summary: ["후보 없음"], needs_check: [], candidates: [], assessment: null } };
+  }
+  // "[명시]" anywhere in the conversation: the same demo results with the proposed backend fields (app_kind, usage).
+  const said = query.includes("[명시]") || group.title.includes("[명시]");
+  // A scheduled news digest: the batch demo, only expressible with app_kind.
+  if (query.includes("뉴스") || group.title.includes("뉴스")) {
+    return { ...base, type: "answer", display: "recommendation", answer: "모델 2개와 평가 데이터 1개를 찾았어요. (시연 데이터)", result: said ? BATCH : BATCH_GUESS, sources: [] };
+  }
+  // A question about 법률 gets the pure RAG demo (embedding + generation + documents).
+  if (query.includes("법률") || group.title.includes("법률")) {
+    return { ...base, type: "answer", display: "recommendation", answer: "모델 2개와 데이터 2개를 찾았어요. (시연 데이터)", result: said ? LAW_EXPLICIT : LAW, sources: [] };
+  }
+  // A photo/translation idea gets the perception demo (an image reader, then translation, no retrieval).
+  if (query.includes("사진") || query.includes("번역") || group.title.includes("사진")) {
+    return { ...base, type: "answer", display: "recommendation", answer: "모델 2개를 찾았어요. (시연 데이터)", result: said ? PHOTO_EXPLICIT : PHOTO, sources: [] };
   }
   const answer = group.result
     ? `바꾼 조건(“${query}”)을 반영해 다시 추천했어요. 시연 데이터라 후보 구성은 같아요.`
