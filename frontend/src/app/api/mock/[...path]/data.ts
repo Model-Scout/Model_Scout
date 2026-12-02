@@ -1,4 +1,5 @@
 // Demo data in the V2 contract shape (backend/app/result.py). Fictional demo content, not verified model facts.
+import type { AppKind, Usage } from "@/lib/blueprint";
 import type { Candidate, ChatResult, Source } from "@/lib/api";
 
 const model = (c: Partial<Candidate> & Pick<Candidate, "source_id" | "name" | "role" | "checks">): Candidate => ({
@@ -190,6 +191,153 @@ export const BIKE: ChatResult = {
     },
   },
 };
+
+/** A pure RAG recommendation (embedding + generation + documents), so the container blueprint can be shown in dev. */
+export const LAW: ChatResult = {
+  title: "법률상담 챗봇 모델 및 데이터 추천",
+  summary: ["법률상담 챗봇 모델 및 데이터 추천", "후보에서 뺀 모델: 4bit로도 GPU 16GB에 안 들어가는 모델, 상업 이용이 허용되지 않은 모델"],
+  needs_check: ["ktdsbaseLM-v0.13-onbased-llama3.1-GGUF: GPU 메모리"],
+  combination: [
+    "선정한 생성 모델은 법률 상담 질문에 자연스럽고 정확한 답변을 생성해요.",
+    "임베딩 모델은 법률 문서와 상담 기록에서 관련 정보를 효과적으로 찾아요.",
+    "프로젝트 학습 데이터로 법률 문서 검색과 상담 기록을 보강해 모델 성능을 높일 수 있어요.",
+    "공공데이터는 법률 통계와 법률명 약칭 등 실무에 필요한 정보를 제공합니다.",
+  ],
+  pipeline: null,
+  candidates: [
+    model({
+      source_id: "ysmeta/EVE-Embed-1.1-Legal",
+      name: "EVE-Embed-1.1-Legal",
+      role: "법률 문서와 상담 기록에서 관련 정보를 찾아요",
+      tags: ["embedding", "apache-2.0"],
+      group: "need",
+      checks: [{ key: "language", label: "한국어 지원", status: "ok", reason: "모델 카드의 언어: ko", source_id: "ysmeta/EVE-Embed-1.1-Legal", quote: null, origin: "metadata" }],
+    }),
+    model({
+      source_id: "ktdsbaseLM/ktdsbaseLM-v0.13-onbased-llama3.1-GGUF",
+      name: "ktdsbaseLM-v0.13-onbased-llama3.1-GGUF",
+      role: "법률 상담 질문에 대해 자연스럽고 정확한 답변을 생성해요",
+      tags: ["generation", "apache-2.0"],
+      group: "need",
+      context_length: 131072,
+      parameters_b: 8.03,
+      gpu_fit: { verdict: "runs_quantized", label: "8bit 양자화 시 실행 가능(추정)", precision: "INT8", needed_gib: 9.6 },
+      checks: [
+        { key: "license", label: "상업 이용", status: "ok", reason: "라이선스 apache-2.0 · 상업 이용 허용 계열", source_id: "ktdsbaseLM/ktdsbaseLM-v0.13-onbased-llama3.1-GGUF", quote: null, origin: "metadata" },
+        { key: "gpu", label: "GPU 메모리", status: "check", reason: "양자화하면 돌아감 (8bit 양자화) — 가중치 기반 추정치", source_id: "ktdsbaseLM/ktdsbaseLM-v0.13-onbased-llama3.1-GGUF", quote: null, origin: "estimate" },
+      ],
+    }),
+    model({
+      source_id: "keural/Keural-Cortex-8B-v1.0",
+      name: "Keural-Cortex-8B-v1.0",
+      role: "법률 상담 답변을 일관된 스타일과 전문 용어로 생성하려면 정답 예시로 SFT를 검토할 수 있어요.",
+      tags: ["generation"],
+      group: "sft",
+      checks: [local],
+    }),
+    dataset({
+      source_id: "Wookhyeon/korean-law-articles",
+      name: "korean-law-articles",
+      role: "서비스 데이터",
+      tags: ["cc0-1.0"],
+      source: "Hugging Face",
+      checks: [],
+    }),
+    dataset({
+      source_id: "joonhok-exo-ai/korean_law_open_data_precedents",
+      name: "korean_law_open_data_precedents",
+      role: "프로젝트 학습·평가",
+      tags: ["조건부 이용"],
+      source: "Hugging Face",
+      checks: [],
+    }),
+  ],
+  assessment: null,
+};
+
+/** A photo app: no retrieval, an image-reading model first, then translation. */
+export const PHOTO: ChatResult = {
+  title: "사진 속 글자 번역 모델 추천",
+  summary: ["사진 속 글자 번역 모델 추천", "시연 데이터라 조건 판정은 일부만 채웠어요"],
+  needs_check: [],
+  combination: [
+    "글자 인식 모델이 사진에서 한국어 글자를 읽어 텍스트로 바꿔요.",
+    "번역 모델이 읽은 한국어 텍스트를 영어로 옮겨요.",
+    "두 모델 모두 작아서 CPU 서버에서도 시작할 수 있어요.",
+  ],
+  pipeline: {
+    nodes: [
+      { id: "u", label: "사진 업로드", note: "", candidate_id: null },
+      { id: "r", label: "글자 인식", note: "사진 속 한국어를 텍스트로", candidate_id: "model:team-lucid/trocr-small-korean" },
+      { id: "t", label: "번역", note: "한국어 → 영어", candidate_id: "model:Helsinki-NLP/opus-mt-ko-en" },
+      { id: "o", label: "번역 결과", note: "원문과 번역을 함께 보여줘요", candidate_id: null },
+    ],
+    edges: [{ source: "u", target: "r", label: "" }, { source: "r", target: "t", label: "" }, { source: "t", target: "o", label: "" }],
+  },
+  candidates: [
+    model({ source_id: "team-lucid/trocr-small-korean", name: "trocr-small-korean", role: "사진 속 한국어 글자를 읽어 텍스트로 바꿔요", tags: ["ocr"], group: "need", checks: [] }),
+    model({
+      source_id: "Helsinki-NLP/opus-mt-ko-en",
+      name: "opus-mt-ko-en",
+      role: "읽은 한국어 텍스트를 영어로 번역해요",
+      tags: ["translation", "apache-2.0"],
+      group: "need",
+      checks: [{ key: "license", label: "상업 이용", status: "ok", reason: "라이선스 apache-2.0 · 상업 이용 허용 계열", source_id: "Helsinki-NLP/opus-mt-ko-en", quote: null, origin: "metadata" }],
+    }),
+  ],
+  assessment: null,
+};
+
+/** The fields proposed for result.py (app_kind, and usage per dataset), added onto a result for the demo. */
+type Explicit = ChatResult & { app_kind: AppKind };
+const explicit = (r: ChatResult, app_kind: AppKind, usage: Record<string, Usage>): Explicit => ({
+  ...r,
+  app_kind,
+  candidates: r.candidates.map((c) => (c.type === "dataset" ? { ...c, usage: usage[c.source_id] } : c)),
+});
+
+/** LAW and PHOTO with the backend's own answer instead of guesses from the role text. */
+export const LAW_EXPLICIT = explicit(LAW, "chat", { "Wookhyeon/korean-law-articles": "service", "joonhok-exo-ai/korean_law_open_data_precedents": "train" });
+export const PHOTO_EXPLICIT = explicit(PHOTO, "request", {});
+
+/** A scheduled batch: no user question at all, which the role text alone cannot tell. */
+export const BATCH: Explicit = explicit({
+  title: "아침 뉴스 요약 알림 모델 추천",
+  summary: ["아침 뉴스 요약 알림 모델 추천", "시연 데이터라 조건 판정은 일부만 채웠어요"],
+  needs_check: [],
+  combination: [
+    "요약 모델이 밤사이 모은 기사를 세 문장으로 줄여요.",
+    "분류 모델이 요약을 경제 · 사회 · IT 같은 분야로 나눠요.",
+    "요약 데이터셋은 요약 품질을 평가할 때만 쓰고 서비스에는 올리지 않아요.",
+  ],
+  pipeline: {
+    nodes: [
+      { id: "cron", label: "매일 07시 스케줄러", note: "", candidate_id: null },
+      { id: "sum", label: "기사 요약", note: "기사마다 세 문장", candidate_id: "model:gogamza/kobart-summarization" },
+      { id: "cls", label: "분야 분류", note: "", candidate_id: "model:snunlp/KR-FinBert-SC" },
+      { id: "out", label: "슬랙 알림", note: "분야별로 묶어 아침 7시에 보내요", candidate_id: null },
+    ],
+    edges: [{ source: "cron", target: "sum", label: "" }, { source: "sum", target: "cls", label: "" }, { source: "cls", target: "out", label: "" }],
+  },
+  candidates: [
+    model({ source_id: "gogamza/kobart-summarization", name: "kobart-summarization", role: "기사를 세 문장으로 요약해요", tags: ["summarization"], group: "need", checks: [] }),
+    model({ source_id: "snunlp/KR-FinBert-SC", name: "KR-FinBert-SC", role: "요약을 분야별로 분류해요", tags: ["classification"], group: "need", checks: [] }),
+    dataset({ source_id: "daekeun-ml/naver-news-summarization-ko", name: "naver-news-summarization-ko", role: "프로젝트 학습·평가", tags: ["apache-2.0"], source: "Hugging Face", checks: [] }),
+  ],
+  assessment: null,
+}, "batch", { "daekeun-ml/naver-news-summarization-ko": "eval" });
+
+/** The same result as today's backend sends it: no app_kind, no usage, so the blueprint has to guess. */
+export const BATCH_GUESS: ChatResult = (() => {
+  const r: Partial<Explicit> & ChatResult = { ...BATCH };
+  delete r.app_kind;
+  r.candidates = BATCH.candidates.map((c) => {
+    const copy: Candidate & { usage?: Usage } = { ...c };
+    delete copy.usage;
+    return copy;
+  });
+  return r;
+})();
 
 /** Sources of the recommendation, built from the quoted checks and dataset evidence. */
 export const BIKE_SOURCES: Source[] = BIKE.candidates.flatMap((c) => [
